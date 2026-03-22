@@ -1,376 +1,145 @@
-import React, { useState, useEffect, useRef } from 'react';
-import { initializeApp } from 'firebase/app';
-import { 
-  getAuth, 
-  signInAnonymously, 
-  signInWithCustomToken, 
-  onAuthStateChanged 
-} from 'firebase/auth';
-import { 
-  getFirestore, 
-  collection, 
-  doc, 
-  addDoc, 
-  onSnapshot, 
-  query, 
-  serverTimestamp 
-} from 'firebase/firestore';
-import { Camera, Heart, History, Lock, Unlock, Send, Image as ImageIcon, Loader2, ChevronRight } from 'lucide-react';
-
-// --- Firebase Configuration ---
-const firebaseConfig = JSON.parse(__firebase_config);
-const app = initializeApp(firebaseConfig);
-const auth = getAuth(app);
-const db = getFirestore(app);
-const appId = typeof __app_id !== 'undefined' ? __app_id : 'marigold-app';
-
-export default function App() {
-  const [user, setUser] = useState(null);
-  const [view, setView] = useState('login'); // login, upload, choices, timeline
-  const [authData, setAuthData] = useState({ name: '', pass: '', code: '' });
-  const [loading, setLoading] = useState(false);
-  const [images, setImages] = useState([]);
-  const [messages, setMessages] = useState([]);
-  const [preview, setPreview] = useState(null);
-  const [hasUploadedToday, setHasUploadedToday] = useState(false);
-  const [bypassUpload, setBypassUpload] = useState(false); // New state to allow skipping
-  const [choice, setChoice] = useState({ type: '', mode: '', target: '', text: '' });
-  const [showMessage, setShowMessage] = useState(false);
-
-  // 1. Authentication Lifecycle
-  useEffect(() => {
-    const initAuth = async () => {
-      try {
-        if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
-          await signInWithCustomToken(auth, __initial_auth_token);
-        } else {
-          await signInAnonymously(auth);
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Marigold | Entry</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,400;0,600;1,400&family=Inter:wght@300;400;500;600&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            --primary: #3D3D3D;
+            --accent: #F3E5AB;
+            --bg: #FAF9F6;
         }
-      } catch (err) {
-        console.error("Auth error:", err);
-      }
-    };
-    initAuth();
-    const unsubscribe = onAuthStateChanged(auth, (currUser) => {
-      setUser(currUser);
-    });
-    return () => unsubscribe();
-  }, []);
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: var(--bg);
+            color: var(--primary);
+            margin: 0;
+            display: flex;
+            align-items: center;
+            justify-center;
+            min-height: 100vh;
+        }
+        .serif-font { font-family: 'Cormorant Garamond', serif; }
+        .glass {
+            background: rgba(255, 255, 255, 0.7);
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+            border: 1px solid rgba(255, 255, 255, 0.5);
+        }
+        .page-fade { animation: fadeIn 0.6s ease-out; }
+        @keyframes fadeIn { 
+            from { opacity: 0; transform: translateY(10px); } 
+            to { opacity: 1; transform: translateY(0); } 
+        }
+        .error-shake { animation: shake 0.4s ease-in-out; }
+        @keyframes shake {
+            0%, 100% { transform: translateX(0); }
+            25% { transform: translateX(-5px); }
+            75% { transform: translateX(5px); }
+        }
+    </style>
+</head>
+<body class="flex items-center justify-center p-6">
 
-  // 2. Data Listeners (Public Data)
-  useEffect(() => {
-    if (!user) return;
+    <!-- LOGIN CONTAINER -->
+    <div id="login-container" class="w-full max-w-sm glass p-8 rounded-[2.5rem] shadow-xl text-center page-fade">
+        <div class="w-16 h-16 bg-[#F3E5AB] rounded-full flex items-center justify-center mx-auto mb-6">
+            <svg class="w-8 h-8 text-yellow-800" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"/>
+            </svg>
+        </div>
+        
+        <h1 class="text-4xl serif-font mb-2 text-gray-800">Marigold</h1>
+        <p class="text-gray-500 italic mb-8 serif-font text-lg">Trust the time.</p>
 
-    // Photos Collection
-    const photosRef = collection(db, 'artifacts', appId, 'public', 'data', 'photos');
-    const unsubPhotos = onSnapshot(photosRef, (snapshot) => {
-      const docs = snapshot.docs.map(d => ({ id: d.id, ...d.data() }));
-      const sorted = docs.sort((a, b) => (b.timestamp?.seconds || 0) - (a.timestamp?.seconds || 0));
-      setImages(sorted);
-      
-      const today = new Date().toDateString();
-      const uploadedToday = docs.some(img => 
-        img.userId === user.uid && 
-        img.timestamp?.toDate().toDateString() === today
-      );
-      setHasUploadedToday(uploadedToday);
-    }, (err) => console.error("Photos sync error:", err));
-
-    // Messages/Choices Collection
-    const msgsRef = collection(db, 'artifacts', appId, 'public', 'data', 'messages');
-    const unsubMsgs = onSnapshot(msgsRef, (snapshot) => {
-      const docs = snapshot.docs.map(d => ({ id: d.id, ...d.data() }));
-      setMessages(docs.sort((a, b) => (b.timestamp?.seconds || 0) - (a.timestamp?.seconds || 0)));
-    }, (err) => console.error("Messages sync error:", err));
-
-    return () => {
-      unsubPhotos();
-      unsubMsgs();
-    };
-  }, [user]);
-
-  // --- Handlers ---
-  const handleLogin = (e) => {
-    e.preventDefault();
-    if (authData.name === 'Alaa_Kh' && authData.pass === 'Marigold' && authData.code === 'Thankyou') {
-      setView('upload');
-    } else {
-      alert("Invalid credentials.");
-    }
-  };
-
-  const handleFileChange = (e) => {
-    const file = e.target.files[0];
-    if (file) {
-      const reader = new FileReader();
-      reader.onloadend = () => setPreview(reader.result);
-      reader.readAsDataURL(file);
-    }
-  };
-
-  const uploadPhoto = async () => {
-    if (!preview || !user) return;
-    setLoading(true);
-    try {
-      await addDoc(collection(db, 'artifacts', appId, 'public', 'data', 'photos'), {
-        url: preview,
-        userId: user.uid,
-        userName: authData.name || "User",
-        timestamp: serverTimestamp()
-      });
-      setPreview(null);
-      setHasUploadedToday(true);
-      setView('choices');
-    } catch (err) {
-      console.error(err);
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const submitChoice = async () => {
-    if (!user) return;
-    setLoading(true);
-    try {
-      await addDoc(collection(db, 'artifacts', appId, 'public', 'data', 'messages'), {
-        ...choice,
-        userId: user.uid,
-        timestamp: serverTimestamp()
-      });
-      setShowMessage(true);
-    } catch (err) {
-      console.error(err);
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  // --- Views ---
-  if (view === 'login') {
-    return (
-      <div className="min-h-screen bg-[#FAF9F6] flex items-center justify-center p-6 font-sans">
-        <div className="w-full max-w-sm bg-white/70 backdrop-blur-md p-8 rounded-[2.5rem] shadow-xl border border-white/50 text-center animate-in fade-in zoom-in duration-500">
-          <div className="w-16 h-16 bg-[#F3E5AB] rounded-full flex items-center justify-center mx-auto mb-6">
-            <Unlock className="text-yellow-800" size={28} />
-          </div>
-          <h1 className="text-4xl font-serif mb-2 text-gray-800">Marigold</h1>
-          <p className="text-gray-500 italic mb-8 font-serif text-lg">Trust the time.</p>
-          <form onSubmit={handleLogin} className="space-y-4">
+        <form id="login-form" class="space-y-4">
             <input 
-              type="text" placeholder="Name" required 
-              className="w-full px-5 py-3 rounded-2xl bg-white/50 border border-gray-200 focus:ring-2 focus:ring-[#F3E5AB] outline-none transition-all"
-              onChange={e => setAuthData({...authData, name: e.target.value})}
-            />
+                type="text" 
+                id="name" 
+                placeholder="Name" 
+                required 
+                class="w-full px-5 py-3 rounded-2xl bg-white/50 border border-gray-200 outline-none focus:ring-2 focus:ring-[#F3E5AB] transition-all"
+            >
             <input 
-              type="password" placeholder="Password" required 
-              className="w-full px-5 py-3 rounded-2xl bg-white/50 border border-gray-200 focus:ring-2 focus:ring-[#F3E5AB] outline-none transition-all"
-              onChange={e => setAuthData({...authData, pass: e.target.value})}
-            />
+                type="password" 
+                id="pass" 
+                placeholder="Password" 
+                required 
+                class="w-full px-5 py-3 rounded-2xl bg-white/50 border border-gray-200 outline-none focus:ring-2 focus:ring-[#F3E5AB] transition-all"
+            >
             <input 
-              type="text" placeholder="Access Code" required 
-              className="w-full px-5 py-3 rounded-2xl bg-white/50 border border-gray-200 focus:ring-2 focus:ring-[#F3E5AB] outline-none transition-all"
-              onChange={e => setAuthData({...authData, code: e.target.value})}
-            />
-            <button className="w-full py-4 bg-[#F3E5AB] hover:bg-[#E8D690] text-gray-800 font-semibold rounded-2xl transition-colors shadow-sm mt-4">
-              Enter the Garden
+                type="text" 
+                id="code" 
+                placeholder="Access Code" 
+                required 
+                class="w-full px-5 py-3 rounded-2xl bg-white/50 border border-gray-200 outline-none focus:ring-2 focus:ring-[#F3E5AB] transition-all"
+            >
+            
+            <button 
+                type="submit" 
+                class="w-full py-4 bg-[#F3E5AB] hover:bg-[#E8D690] text-gray-800 font-semibold rounded-2xl transition-all shadow-sm active:scale-[0.98]"
+            >
+                Enter the Garden
             </button>
-          </form>
-        </div>
-      </div>
-    );
-  }
+        </form>
 
-  const isAccessUnlocked = hasUploadedToday || bypassUpload;
-
-  return (
-    <div className="min-h-screen bg-[#FAF9F6] text-gray-800 flex flex-col max-w-md mx-auto relative overflow-hidden">
-      <header className="pt-12 pb-6 text-center shrink-0">
-        <h1 className="text-3xl font-serif font-semibold tracking-wide">Marigold</h1>
-      </header>
-
-      <main className="flex-1 overflow-y-auto px-6 pb-28">
-        {view === 'upload' && (
-          <div className="space-y-8 py-4 animate-in slide-in-from-bottom-4 duration-500">
-            <div className="text-center">
-              <h2 className="text-2xl font-serif mb-1">Daily Ritual</h2>
-              <p className="text-gray-500 text-sm italic">Capture a moment to nurture the seed.</p>
-            </div>
-            
-            <div className="bg-white/60 backdrop-blur-sm p-6 rounded-[2rem] border border-white shadow-sm flex flex-col items-center">
-              <div 
-                className="w-full aspect-square rounded-3xl bg-gray-50 border-2 border-dashed border-gray-200 mb-6 flex items-center justify-center overflow-hidden relative group cursor-pointer"
-                onClick={() => document.getElementById('file-upload').click()}
-              >
-                {preview ? (
-                  <img src={preview} alt="Preview" className="w-full h-full object-cover" />
-                ) : (
-                  <div className="text-center space-y-2">
-                    <ImageIcon className="mx-auto text-gray-300" size={48} />
-                    <p className="text-gray-400 text-sm">Tap to select photo</p>
-                  </div>
-                )}
-                <input id="file-upload" type="file" accept="image/*" className="hidden" onChange={handleFileChange} />
-              </div>
-              
-              <div className="w-full space-y-3">
-                <button 
-                  onClick={uploadPhoto}
-                  disabled={loading || !preview}
-                  className="w-full py-4 rounded-2xl bg-[#F3E5AB] hover:bg-[#E8D690] disabled:bg-gray-100 disabled:text-gray-400 font-semibold flex items-center justify-center gap-2 transition-all shadow-sm"
-                >
-                  {loading ? <Loader2 className="animate-spin" /> : <Camera size={20} />}
-                  {loading ? 'Planting...' : 'Upload Today'}
-                </button>
-
-                <button 
-                  onClick={() => { setBypassUpload(true); setView('choices'); }}
-                  className="w-full py-3 rounded-2xl bg-white/40 text-gray-400 hover:text-gray-600 text-sm font-medium transition-all flex items-center justify-center gap-1"
-                >
-                  Just looking today <ChevronRight size={16} />
-                </button>
-              </div>
-            </div>
-          </div>
-        )}
-
-        {view === 'choices' && (
-          <div className="space-y-6 py-4 animate-in slide-in-from-bottom-4 duration-500">
-            <div className="text-center">
-              <h2 className="text-2xl font-serif mb-1">Soul Choices</h2>
-              <p className="text-gray-500 text-sm italic">Words planted in the soil.</p>
-            </div>
-
-            {!isAccessUnlocked ? (
-              <div className="bg-white/60 p-10 rounded-[2rem] text-center border border-white">
-                <Lock className="mx-auto text-gray-300 mb-4" size={40} />
-                <p className="text-gray-500 mb-6">Complete your Daily Ritual to unlock today's choices.</p>
-                <button 
-                   onClick={() => setView('upload')}
-                   className="px-6 py-2 bg-[#F3E5AB] rounded-full text-sm font-semibold"
-                >
-                  Go to Upload
-                </button>
-              </div>
-            ) : (
-              <div className="space-y-4">
-                <div className="grid grid-cols-2 gap-4">
-                  <button 
-                    onClick={() => setChoice({...choice, type: 'secret'})}
-                    className={`py-6 rounded-3xl font-serif text-xl border transition-all ${choice.type === 'secret' ? 'bg-[#F3E5AB] border-[#E8D690] shadow-md' : 'bg-white border-transparent'}`}
-                  >
-                    Secret 🤫
-                  </button>
-                  <button 
-                    onClick={() => setChoice({...choice, type: 'confess'})}
-                    className={`py-6 rounded-3xl font-serif text-xl border transition-all ${choice.type === 'confess' ? 'bg-[#F3E5AB] border-[#E8D690] shadow-md' : 'bg-white border-transparent'}`}
-                  >
-                    Confess 💌
-                  </button>
-                </div>
-
-                {choice.type && (
-                  <div className="bg-white/80 p-6 rounded-[2rem] space-y-4 animate-in fade-in zoom-in duration-300">
-                    <p className="text-center text-xs uppercase tracking-widest text-gray-400">Interaction Type</p>
-                    <div className="grid grid-cols-2 gap-3">
-                      <button 
-                        onClick={() => setChoice({...choice, mode: 'ask'})}
-                        className={`py-3 rounded-xl transition-all ${choice.mode === 'ask' ? 'bg-gray-800 text-white' : 'bg-gray-100'}`}
-                      >Ask ❓</button>
-                      <button 
-                        onClick={() => setChoice({...choice, mode: 'tell'})}
-                        className={`py-3 rounded-xl transition-all ${choice.mode === 'tell' ? 'bg-gray-800 text-white' : 'bg-gray-100'}`}
-                      >Tell 📝</button>
-                    </div>
-
-                    {choice.mode === 'tell' && (
-                      <div className="flex gap-3 animate-in slide-in-from-top-2">
-                        <button onClick={() => setChoice({...choice, target: 'me'})} className="flex-1 py-3 bg-[#F3E5AB] rounded-xl text-sm font-medium">About Me</button>
-                        <button onClick={() => setChoice({...choice, target: 'her'})} className="flex-1 py-3 bg-[#F3E5AB] rounded-xl text-sm font-medium">About Her</button>
-                      </div>
-                    )}
-
-                    {choice.mode === 'ask' && (
-                      <textarea 
-                        placeholder="What is on your mind?"
-                        className="w-full h-24 p-4 rounded-xl bg-gray-50 border-none outline-none focus:ring-1 focus:ring-[#F3E5AB] text-sm"
-                        onChange={e => setChoice({...choice, text: e.target.value})}
-                      />
-                    )}
-
-                    <button 
-                      onClick={submitChoice}
-                      disabled={loading || !choice.mode}
-                      className="w-full py-4 bg-gray-800 text-white rounded-2xl font-medium flex items-center justify-center gap-2 hover:bg-black transition-all"
-                    >
-                      {loading ? <Loader2 className="animate-spin" /> : <Send size={18} />}
-                      Plant the Thought
-                    </button>
-                  </div>
-                )}
-
-                {showMessage && (
-                  <div className="bg-[#F3E5AB] p-8 rounded-[2rem] text-center italic font-serif text-lg animate-in slide-in-from-bottom-4">
-                    "Your words are safe in the soil. Wait for them to bloom."
-                  </div>
-                )}
-              </div>
-            )}
-          </div>
-        )}
-
-        {view === 'timeline' && (
-          <div className="space-y-6 py-4 animate-in slide-in-from-bottom-4 duration-500">
-            <div className="text-center">
-              <h2 className="text-2xl font-serif mb-1">The Garden</h2>
-              <p className="text-gray-500 text-sm italic">Every day a new leaf.</p>
-            </div>
-            
-            {images.length === 0 ? (
-              <div className="py-20 text-center text-gray-400 italic">No seeds planted yet.</div>
-            ) : (
-              <div className="grid grid-cols-1 gap-6">
-                {images.map((img, idx) => (
-                  <div key={img.id} className="bg-white p-4 rounded-[2rem] shadow-sm border border-gray-100 group">
-                    <div className="aspect-[4/5] rounded-2xl overflow-hidden mb-4 bg-gray-50">
-                      <img src={img.url} alt="Day" className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-700" loading="lazy" />
-                    </div>
-                    <div className="flex justify-between items-center px-2">
-                      <span className="font-serif text-lg">Day {images.length - idx}</span>
-                      <span className="text-xs text-gray-400">
-                        {img.timestamp?.toDate().toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}
-                      </span>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-        )}
-      </main>
-
-      {/* Persistent Navigation */}
-      <nav className="absolute bottom-0 w-full px-6 pb-8 pt-4 bg-gradient-to-t from-[#FAF9F6] via-[#FAF9F6] to-transparent">
-        <div className="bg-white/80 backdrop-blur-lg rounded-[2rem] p-2 shadow-lg border border-white flex justify-around items-center">
-          <button 
-            onClick={() => setView('upload')}
-            className={`p-4 rounded-2xl transition-all ${view === 'upload' ? 'bg-[#F3E5AB] text-gray-800' : 'text-gray-400'}`}
-          >
-            <Camera size={24} />
-          </button>
-          <button 
-            onClick={() => setView('choices')}
-            className={`p-4 rounded-2xl transition-all ${view === 'choices' ? 'bg-[#F3E5AB] text-gray-800' : 'text-gray-400'}`}
-          >
-            <Heart size={24} />
-          </button>
-          <button 
-            onClick={() => setView('timeline')}
-            className={`p-4 rounded-2xl transition-all ${view === 'timeline' ? 'bg-[#F3E5AB] text-gray-800' : 'text-gray-400'}`}
-          >
-            <History size={24} />
-          </button>
-        </div>
-      </nav>
+        <p id="error-msg" class="text-red-400 text-xs mt-4 opacity-0 transition-opacity">
+            Invalid credentials. Please try again.
+        </p>
     </div>
-  );
-}
+
+    <!-- SUCCESS STATE (Hidden Initially) -->
+    <div id="success-container" class="hidden fixed inset-0 flex items-center justify-center p-6 text-center page-fade">
+        <div class="max-w-xs">
+            <h2 class="text-3xl serif-font mb-4">Welcome Back</h2>
+            <p class="text-gray-500 italic">The garden has missed you.</p>
+            <button onclick="window.location.href='https://example.com';">
+  Go to Website
+</button>
+        </div>
+    </div>
+
+    <script>
+        const loginForm = document.getElementById('login-form');
+        const loginContainer = document.getElementById('login-container');
+        const successContainer = document.getElementById('success-container');
+        const errorMsg = document.getElementById('error-msg');
+
+        loginForm.addEventListener('submit', (e) => {
+            e.preventDefault();
+            
+            const name = document.getElementById('name').value;
+            const pass = document.getElementById('pass').value;
+            const code = document.getElementById('code').value;
+
+            // Offline validation logic
+            if (name === 'Alaa_Kh' && pass === 'Marigold' && code === 'Thankyou') {
+                // Success animation
+                loginContainer.style.opacity = '0';
+                loginContainer.style.transform = 'scale(0.95)';
+                loginContainer.style.transition = 'all 0.5s ease';
+                
+                setTimeout(() => {
+                    loginContainer.classList.add('hidden');
+                    successContainer.classList.remove('hidden');
+                    document.body.style.backgroundColor = '#FDFCF0'; // Subtle shift to warm
+                }, 500);
+            } else {
+                // Error animation
+                loginContainer.classList.add('error-shake');
+                errorMsg.classList.remove('opacity-0');
+                
+                setTimeout(() => {
+                    loginContainer.classList.remove('error-shake');
+                }, 400);
+                
+                // Reset password but keep name
+                document.getElementById('pass').value = '';
+            }
+        });
+    </script>
+</body>
+</html>
